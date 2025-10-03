@@ -6,10 +6,6 @@ import {
   eachDayOfInterval,
   format,
   parseISO,
-  addMinutes,
-  isAfter,
-  isBefore,
-  isEqual,
 } from "date-fns";
 
 // Define working hours (9 AM - 5 PM)
@@ -65,8 +61,16 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    const busySlots: BusyPeriod[] =
-      freeBusyResponse.data.calendars?.primary?.busy || [];
+    // Extract and filter busy slots, ensuring valid start/end times
+    const rawBusySlots = freeBusyResponse.data.calendars?.primary?.busy || [];
+    const busySlots: BusyPeriod[] = rawBusySlots
+      .filter((slot): slot is { start: string; end: string } => 
+        slot.start != null && slot.end != null
+      )
+      .map((slot) => ({
+        start: slot.start,
+        end: slot.end,
+      }));
 
     // Calculate available slots
     const availableSlots = calculateAvailability(
