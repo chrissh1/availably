@@ -57,10 +57,16 @@ export async function POST(req: NextRequest) {
     const offsetMinutes = timezoneOffset || 0;
 
     // Create date range for Google Calendar API
-    // User enters "2024-12-23" meaning Dec 23 in their timezone
-    // We need to query for that day in their timezone
-    const startDateTime = startOfDay(parseISO(startDate));
-    const endDateTime = endOfDay(parseISO(endDate));
+    // User's timezone offset: positive = west of UTC (e.g., 300 for EST = UTC-5)
+    const offsetMs = (offsetMinutes || 0) * 60 * 1000;
+    
+    // Create dates that represent midnight in user's timezone
+    // Then convert to UTC for Google Calendar API
+    const startDateTime = new Date(startDate + "T00:00:00.000Z");
+    startDateTime.setTime(startDateTime.getTime() + offsetMs);
+    
+    const endDateTime = new Date(endDate + "T23:59:59.999Z");
+    endDateTime.setTime(endDateTime.getTime() + offsetMs);
 
     // Initialize Google Calendar API
     const oauth2Client = new google.auth.OAuth2();
@@ -187,15 +193,15 @@ function calculateAvailability(
   const days = eachDayOfInterval({ start: startDate, end: endDate });
 
   days.forEach((day) => {
-    // Define working hours for this day
+    // Define working hours for this day (using UTC to be consistent)
     const workStart = new Date(day);
-    workStart.setHours(workStartHour, 0, 0, 0);
+    workStart.setUTCHours(workStartHour, 0, 0, 0);
 
     const workEnd = new Date(day);
     if (workEndHour === 24) {
-      workEnd.setHours(23, 59, 59, 999);
+      workEnd.setUTCHours(23, 59, 59, 999);
     } else {
-      workEnd.setHours(workEndHour, 0, 0, 0);
+      workEnd.setUTCHours(workEndHour, 0, 0, 0);
     }
 
     // Get busy periods that overlap with this day's working hours
