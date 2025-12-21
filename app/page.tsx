@@ -316,27 +316,27 @@ export default function Home() {
                 <h3 className="text-lg font-semibold text-gray-900 mb-3">
                   Date Range
                 </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <label className="block text-sm font-medium text-gray-700 mb-1.5">
                       Start Date
                     </label>
                     <input
                       type="date"
                       value={startDate}
                       onChange={(e) => setStartDate(e.target.value)}
-                        className="w-full px-4 py-3 bg-white/70 border border-white/60 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 font-medium backdrop-blur-sm"
+                      className="w-full px-3 py-2 md:px-4 md:py-3 bg-white/70 border border-white/60 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 text-sm md:text-base font-medium backdrop-blur-sm"
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <label className="block text-sm font-medium text-gray-700 mb-1.5">
                       End Date
                     </label>
                     <input
                       type="date"
                       value={endDate}
                       onChange={(e) => setEndDate(e.target.value)}
-                        className="w-full px-4 py-3 bg-white/70 border border-white/60 rounded-xl focus:ring-2 focus:ring-teal-500 focus:border-transparent text-gray-900 font-medium backdrop-blur-sm"
+                      className="w-full px-3 py-2 md:px-4 md:py-3 bg-white/70 border border-white/60 rounded-xl focus:ring-2 focus:ring-teal-500 focus:border-transparent text-gray-900 text-sm md:text-base font-medium backdrop-blur-sm"
                     />
                   </div>
                 </div>
