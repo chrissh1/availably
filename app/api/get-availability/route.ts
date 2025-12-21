@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import { google } from "googleapis";
-import { eachDayOfInterval, format, parseISO, startOfDay, endOfDay } from "date-fns";
+import { eachDayOfInterval, parseISO, startOfDay, endOfDay } from "date-fns";
 
 // Default to all-day availability (midnight to midnight)
 const DEFAULT_WORK_START_HOUR = 0;
@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Parse request body
-    const { startDate, endDate, excludedEventIds, workStartHour, workEndHour, gracePeriodMinutes } = await req.json();
+    const { startDate, endDate, timezoneOffset, excludedEventIds, workStartHour, workEndHour, gracePeriodMinutes } = await req.json();
 
     if (!startDate || !endDate) {
       return NextResponse.json(
@@ -52,8 +52,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // User's timezone offset in minutes (e.g., 300 for EST which is UTC-5)
+    // Positive values = west of UTC, Negative = east of UTC
+    const offsetMinutes = timezoneOffset || 0;
+
     // Create date range for Google Calendar API
-    // Parse the date strings and get start/end of day
+    // User enters "2024-12-23" meaning Dec 23 in their timezone
+    // We need to query for that day in their timezone
     const startDateTime = startOfDay(parseISO(startDate));
     const endDateTime = endOfDay(parseISO(endDate));
 
@@ -123,10 +128,7 @@ export async function POST(req: NextRequest) {
         const startTime = new Date(slot.start);
         const endTime = new Date(slot.end);
         
-        // Subtract grace period from start
         startTime.setMinutes(startTime.getMinutes() - gracePeriodMinutes);
-        
-        // Add grace period to end
         endTime.setMinutes(endTime.getMinutes() + gracePeriodMinutes);
         
         return { start: startTime, end: endTime };
@@ -146,13 +148,9 @@ export async function POST(req: NextRequest) {
       effectiveWorkEndHour
     );
 
-    // Format the output
+    // Format the output - send raw times, let frontend handle timezone display
     const formattedAvailability = availableSlots.map((slot) => {
       return {
-        dayOfWeek: format(slot.start, "EEEE"),
-        date: format(slot.start, "MMM d"),
-        startTime: format(slot.start, "h:mm a"),
-        endTime: format(slot.end, "h:mm a"),
         start: slot.start.toISOString(),
         end: slot.end.toISOString(),
         isFirstSlotOfDay: slot.isFirstSlotOfDay,
@@ -203,7 +201,6 @@ function calculateAvailability(
     // Get busy periods that overlap with this day's working hours
     const dayBusySlots = busySlots
       .filter((slot) => {
-        // Check if busy slot overlaps with this day's working hours
         return slot.start < workEnd && slot.end > workStart;
       })
       .map((slot) => ({
@@ -217,7 +214,6 @@ function calculateAvailability(
     const daySlotsStartIndex = availableSlots.length;
 
     dayBusySlots.forEach((busySlot) => {
-      // If there's a gap between currentTime and this busy slot
       if (currentTime < busySlot.start) {
         availableSlots.push({
           start: new Date(currentTime),
@@ -225,7 +221,6 @@ function calculateAvailability(
         });
       }
 
-      // Move currentTime to the end of this busy slot
       if (busySlot.end > currentTime) {
         currentTime = new Date(busySlot.end);
       }

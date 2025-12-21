@@ -15,6 +15,13 @@ interface CalendarEvent {
   calendarId?: string;
 }
 
+interface RawAvailabilitySlot {
+  start: string;
+  end: string;
+  isFirstSlotOfDay?: boolean;
+  isLastSlotOfDay?: boolean;
+}
+
 interface AvailabilitySlot {
   dayOfWeek: string;
   date: string;
@@ -57,6 +64,9 @@ export default function Home() {
     setExcludedEventIds(new Set());
 
     try {
+      // Get user's timezone offset in minutes (e.g., -300 for EST)
+      const timezoneOffset = new Date().getTimezoneOffset();
+      
       const response = await fetch("/api/get-availability", {
         method: "POST",
         headers: {
@@ -65,6 +75,7 @@ export default function Home() {
         body: JSON.stringify({
           startDate: startDate,
           endDate: endDate,
+          timezoneOffset: timezoneOffset,
           excludedEventIds: [],
           workStartHour: useWorkHours ? workStartHour : null,
           workEndHour: useWorkHours ? workEndHour : null,
@@ -78,8 +89,24 @@ export default function Home() {
         throw new Error(data.error || "Failed to fetch events");
       }
 
+      // Format availability times locally (in user's timezone)
+      const formattedAvailability: AvailabilitySlot[] = data.availability.map((slot: RawAvailabilitySlot) => {
+        const startDate = new Date(slot.start);
+        const endDate = new Date(slot.end);
+        return {
+          dayOfWeek: format(startDate, "EEEE"),
+          date: format(startDate, "MMM d"),
+          startTime: format(startDate, "h:mm a"),
+          endTime: format(endDate, "h:mm a"),
+          start: slot.start,
+          end: slot.end,
+          isFirstSlotOfDay: slot.isFirstSlotOfDay,
+          isLastSlotOfDay: slot.isLastSlotOfDay,
+        };
+      });
+
       setEvents(data.events);
-      setAvailability(data.availability);
+      setAvailability(formattedAvailability);
       setShowCalendar(true);
     } catch (err: any) {
       setError(err.message || "An error occurred");
@@ -105,6 +132,9 @@ export default function Home() {
     setError("");
 
     try {
+      // Get user's timezone offset in minutes (e.g., -300 for EST)
+      const timezoneOffset = new Date().getTimezoneOffset();
+      
       const response = await fetch("/api/get-availability", {
         method: "POST",
         headers: {
@@ -113,6 +143,7 @@ export default function Home() {
         body: JSON.stringify({
           startDate: startDate,
           endDate: endDate,
+          timezoneOffset: timezoneOffset,
           excludedEventIds: Array.from(excludedEventIds),
           workStartHour: useWorkHours ? workStartHour : null,
           workEndHour: useWorkHours ? workEndHour : null,
@@ -126,7 +157,23 @@ export default function Home() {
         throw new Error(data.error || "Failed to recalculate availability");
       }
 
-      setAvailability(data.availability);
+      // Format availability times locally (in user's timezone)
+      const formattedAvailability: AvailabilitySlot[] = data.availability.map((slot: RawAvailabilitySlot) => {
+        const startDate = new Date(slot.start);
+        const endDate = new Date(slot.end);
+        return {
+          dayOfWeek: format(startDate, "EEEE"),
+          date: format(startDate, "MMM d"),
+          startTime: format(startDate, "h:mm a"),
+          endTime: format(endDate, "h:mm a"),
+          start: slot.start,
+          end: slot.end,
+          isFirstSlotOfDay: slot.isFirstSlotOfDay,
+          isLastSlotOfDay: slot.isLastSlotOfDay,
+        };
+      });
+
+      setAvailability(formattedAvailability);
     } catch (err: any) {
       setError(err.message || "An error occurred");
     } finally {
