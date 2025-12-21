@@ -167,6 +167,17 @@ export default function Home() {
 
       const data = await response.json();
 
+      // Check for auth errors and redirect to sign in
+      if (response.status === 401 || 
+          data.error?.includes("authentication") || 
+          data.error?.includes("Unauthorized") ||
+          data.error?.includes("OAuth")) {
+        // Sign out first to clear stale session, then redirect to sign in
+        await signOut({ redirect: false });
+        signIn("google");
+        return;
+      }
+
       if (!response.ok) {
         throw new Error(data.error || "Failed to fetch events");
       }
@@ -186,6 +197,16 @@ export default function Home() {
       setAvailability(calculatedAvailability);
       setShowCalendar(true);
     } catch (err: any) {
+      // Also catch auth errors in the exception handler
+      const errorMsg = err.message || "";
+      if (errorMsg.includes("authentication") || 
+          errorMsg.includes("Unauthorized") || 
+          errorMsg.includes("OAuth") ||
+          errorMsg.includes("credentials")) {
+        await signOut({ redirect: false });
+        signIn("google");
+        return;
+      }
       setError(err.message || "An error occurred");
     } finally {
       setLoading(false);
