@@ -9,6 +9,7 @@ import {
   endOfDay,
   startOfDay,
 } from "date-fns";
+import { formatInTimeZone, toZonedTime } from "date-fns-tz";
 
 // Default to all-day availability (midnight to midnight)
 const DEFAULT_WORK_START_HOUR = 0;
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Parse request body
-    const { startDate, endDate, excludedEventIds, workStartHour, workEndHour, gracePeriodMinutes } = await req.json();
+    const { startDate, endDate, timezone, excludedEventIds, workStartHour, workEndHour, gracePeriodMinutes } = await req.json();
 
     if (!startDate || !endDate) {
       return NextResponse.json(
@@ -58,9 +59,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Dates are already in ISO format from frontend (includes timezone info)
-    const inclusiveStartDate = startDate;
-    const inclusiveEndDate = endDate;
+    // Format dates for Google Calendar API (RFC3339 format)
+    // Add time component and convert to UTC
+    const startDateUTC = new Date(startDate + "T00:00:00.000Z");
+    const endDateUTC = new Date(endDate + "T23:59:59.999Z");
+    
+    const inclusiveStartDate = startDateUTC.toISOString();
+    const inclusiveEndDate = endDateUTC.toISOString();
 
     // Initialize Google Calendar API
     const oauth2Client = new google.auth.OAuth2();
@@ -146,20 +151,22 @@ export async function POST(req: NextRequest) {
     const effectiveWorkEndHour = workEndHour ?? DEFAULT_WORK_END_HOUR;
 
     // Calculate available slots
+    const userTimezone = timezone || "UTC";
     const availableSlots = calculateAvailability(
       inclusiveStartDate,
       inclusiveEndDate,
       busySlots,
       effectiveWorkStartHour,
-      effectiveWorkEndHour
+      effectiveWorkEndHour,
+      userTimezone
     );
 
-    // Format the output with Before/After logic
+    // Format the output with Before/After logic in user's timezone
     const formattedAvailability = availableSlots.map((slot) => {
-      const dayOfWeek = format(slot.start, "EEEE");
-      const date = format(slot.start, "MMM d");
-      const startTime = format(slot.start, "h:mm a");
-      const endTime = format(slot.end, "h:mm a");
+      const dayOfWeek = formatInTimeZone(slot.start, userTimezone, "EEEE");
+      const date = formatInTimeZone(slot.start, userTimezone, "MMM d");
+      const startTime = formatInTimeZone(slot.start, userTimezone, "h:mm a");
+      const endTime = formatInTimeZone(slot.end, userTimezone, "h:mm a");
       
       return {
         dayOfWeek,
@@ -194,7 +201,8 @@ function calculateAvailability(
   endDateStr: string,
   busySlots: BusyPeriod[],
   workStartHour: number = DEFAULT_WORK_START_HOUR,
-  workEndHour: number = DEFAULT_WORK_END_HOUR
+  workEndHour: number = DEFAULT_WORK_END_HOUR,
+  timezone: string = "UTC"
 ): AvailableSlot[] {
   const startDate = parseISO(startDateStr);
   const endDate = parseISO(endDateStr);
@@ -204,11 +212,14 @@ function calculateAvailability(
   const days = eachDayOfInterval({ start: startDate, end: endDate });
 
   days.forEach((day) => {
-    // Define working hours for this day
-    const workStart = new Date(day);
+    // Convert day to user's timezone
+    const dayInUserTz = toZonedTime(day, timezone);
+    
+    // Define working hours for this day in user's timezone
+    const workStart = new Date(dayInUserTz);
     workStart.setHours(workStartHour, 0, 0, 0);
 
-    const workEnd = new Date(day);
+    const workEnd = new Date(dayInUserTz);
     if (workEndHour === 24) {
       // Set to end of day (23:59:59.999)
       workEnd.setHours(23, 59, 59, 999);
