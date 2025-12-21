@@ -57,14 +57,18 @@ export default function Home() {
     setExcludedEventIds(new Set());
 
     try {
+      // Create dates in local timezone and convert to ISO for backend
+      const startDateTime = new Date(startDate + "T00:00:00");
+      const endDateTime = new Date(endDate + "T23:59:59");
+      
       const response = await fetch("/api/get-availability", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          startDate: startOfDay(new Date(startDate + "T00:00:00")).toISOString(),
-          endDate: endOfDay(new Date(endDate + "T00:00:00")).toISOString(),
+          startDate: startDateTime.toISOString(),
+          endDate: endDateTime.toISOString(),
           excludedEventIds: [],
           workStartHour: useWorkHours ? workStartHour : null,
           workEndHour: useWorkHours ? workEndHour : null,
@@ -105,14 +109,18 @@ export default function Home() {
     setError("");
 
     try {
+      // Create dates in local timezone and convert to ISO for backend
+      const startDateTime = new Date(startDate + "T00:00:00");
+      const endDateTime = new Date(endDate + "T23:59:59");
+      
       const response = await fetch("/api/get-availability", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          startDate: startOfDay(new Date(startDate + "T00:00:00")).toISOString(),
-          endDate: endOfDay(new Date(endDate + "T00:00:00")).toISOString(),
+          startDate: startDateTime.toISOString(),
+          endDate: endDateTime.toISOString(),
           excludedEventIds: Array.from(excludedEventIds),
           workStartHour: useWorkHours ? workStartHour : null,
           workEndHour: useWorkHours ? workEndHour : null,

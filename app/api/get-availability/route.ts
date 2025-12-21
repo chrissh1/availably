@@ -58,10 +58,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Ensure start date is at the beginning of the day
-    const inclusiveStartDate = startOfDay(parseISO(startDate)).toISOString();
-    // Make end date inclusive by extending to end of day
-    const inclusiveEndDate = endOfDay(parseISO(endDate)).toISOString();
+    // Dates are already in ISO format from frontend (includes timezone info)
+    const inclusiveStartDate = startDate;
+    const inclusiveEndDate = endDate;
 
     // Initialize Google Calendar API
     const oauth2Client = new google.auth.OAuth2();
