@@ -222,9 +222,18 @@ export default function Home() {
       <div className="container mx-auto px-4 py-12 max-w-4xl">
         {/* Header */}
         <div className="text-center mb-10">
-          <h1 className="text-5xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-blue-700 via-cyan-700 to-teal-700 mb-3">
-            📅 Availably
-          </h1>
+          <div className="flex items-center justify-center gap-3 mb-3">
+            <Image
+              src="/favicon_io/android-chrome-192x192.png"
+              alt="Availably Logo"
+              width={48}
+              height={48}
+              className="drop-shadow-lg"
+            />
+            <h1 className="text-5xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-blue-700 via-cyan-700 to-teal-700">
+              Availably
+            </h1>
+          </div>
           <p className="text-gray-700 text-lg font-medium">
             Simple availability management
           </p>
@@ -502,6 +511,11 @@ export default function Home() {
                         const date = format(startTime, "MMM d");
                         const timeRange = `${format(startTime, "h:mm a")} - ${format(endTime, "h:mm a")}`;
 
+                        const isUntitled = !event.summary || event.summary === "Untitled Event" || event.summary.trim() === "";
+                        const displayTitle = isUntitled 
+                          ? `${timeRange}${event.calendarName ? ` • ${event.calendarName}` : ""}`
+                          : event.summary;
+                        
                         return (
                           <div
                             key={event.id}
@@ -523,10 +537,12 @@ export default function Home() {
                                   className={`font-semibold text-sm mb-0.5 truncate ${
                                     isExcluded
                                       ? "text-gray-500 line-through"
+                                      : isUntitled 
+                                      ? "text-gray-700 italic"
                                       : "text-gray-900"
                                   }`}
                                 >
-                                  {event.summary}
+                                  {displayTitle}
                                 </h4>
                                 <p
                                   className={`text-xs ${
@@ -535,13 +551,15 @@ export default function Home() {
                                 >
                                   {dayOfWeek}, {date}
                                 </p>
-                                <p
-                                  className={`text-xs ${
-                                    isExcluded ? "text-gray-400" : "text-gray-500"
-                                  }`}
-                                >
-                                  {timeRange}
-                                </p>
+                                {!isUntitled && (
+                                  <p
+                                    className={`text-xs ${
+                                      isExcluded ? "text-gray-400" : "text-gray-500"
+                                    }`}
+                                  >
+                                    {timeRange}
+                                  </p>
+                                )}
                               </div>
                             </div>
                           </div>
