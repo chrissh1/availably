@@ -135,6 +135,7 @@ export default function Home() {
   };
 
   const formatSlotTime = (slot: AvailabilitySlot) => {
+    // Format time slots with Before/After/Any Time logic
     const effectiveWorkStart = useWorkHours ? workStartHour : 0;
     const effectiveWorkEnd = useWorkHours ? workEndHour : 24;
     
