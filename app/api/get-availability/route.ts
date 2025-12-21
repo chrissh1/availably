@@ -2,22 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import { google } from "googleapis";
-import {
-  eachDayOfInterval,
-  format,
-  parseISO,
-  endOfDay,
-  startOfDay,
-} from "date-fns";
-import { formatInTimeZone, toZonedTime } from "date-fns-tz";
+import { eachDayOfInterval, format, parseISO, startOfDay, endOfDay } from "date-fns";
 
 // Default to all-day availability (midnight to midnight)
 const DEFAULT_WORK_START_HOUR = 0;
 const DEFAULT_WORK_END_HOUR = 24;
 
 interface BusyPeriod {
-  start: string;
-  end: string;
+  start: Date;
+  end: Date;
 }
 
 interface CalendarEvent {
@@ -50,7 +43,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Parse request body
-    const { startDate, endDate, timezone, excludedEventIds, workStartHour, workEndHour, gracePeriodMinutes } = await req.json();
+    const { startDate, endDate, excludedEventIds, workStartHour, workEndHour, gracePeriodMinutes } = await req.json();
 
     if (!startDate || !endDate) {
       return NextResponse.json(
@@ -59,13 +52,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Format dates for Google Calendar API (RFC3339 format)
-    // Add time component and convert to UTC
-    const startDateUTC = new Date(startDate + "T00:00:00.000Z");
-    const endDateUTC = new Date(endDate + "T23:59:59.999Z");
-    
-    const inclusiveStartDate = startDateUTC.toISOString();
-    const inclusiveEndDate = endDateUTC.toISOString();
+    // Create date range for Google Calendar API
+    // Parse the date strings and get start/end of day
+    const startDateTime = startOfDay(parseISO(startDate));
+    const endDateTime = endOfDay(parseISO(endDate));
 
     // Initialize Google Calendar API
     const oauth2Client = new google.auth.OAuth2();
@@ -88,8 +78,8 @@ export async function POST(req: NextRequest) {
       try {
         const eventsResponse = await calendar.events.list({
           calendarId: cal.id,
-          timeMin: inclusiveStartDate,
-          timeMax: inclusiveEndDate,
+          timeMin: startDateTime.toISOString(),
+          timeMax: endDateTime.toISOString(),
           singleEvents: true,
           orderBy: "startTime",
         });
@@ -123,8 +113,8 @@ export async function POST(req: NextRequest) {
     let busySlots: BusyPeriod[] = events
       .filter((event) => !excludedSet.has(event.id))
       .map((event) => ({
-        start: event.start,
-        end: event.end,
+        start: new Date(event.start),
+        end: new Date(event.end),
       }));
 
     // Apply grace period if specified
@@ -139,10 +129,7 @@ export async function POST(req: NextRequest) {
         // Add grace period to end
         endTime.setMinutes(endTime.getMinutes() + gracePeriodMinutes);
         
-        return {
-          start: startTime.toISOString(),
-          end: endTime.toISOString(),
-        };
+        return { start: startTime, end: endTime };
       });
     }
 
@@ -151,37 +138,30 @@ export async function POST(req: NextRequest) {
     const effectiveWorkEndHour = workEndHour ?? DEFAULT_WORK_END_HOUR;
 
     // Calculate available slots
-    const userTimezone = timezone || "UTC";
     const availableSlots = calculateAvailability(
-      inclusiveStartDate,
-      inclusiveEndDate,
+      startDateTime,
+      endDateTime,
       busySlots,
       effectiveWorkStartHour,
-      effectiveWorkEndHour,
-      userTimezone
+      effectiveWorkEndHour
     );
 
-    // Format the output with Before/After logic in user's timezone
+    // Format the output
     const formattedAvailability = availableSlots.map((slot) => {
-      const dayOfWeek = formatInTimeZone(slot.start, userTimezone, "EEEE");
-      const date = formatInTimeZone(slot.start, userTimezone, "MMM d");
-      const startTime = formatInTimeZone(slot.start, userTimezone, "h:mm a");
-      const endTime = formatInTimeZone(slot.end, userTimezone, "h:mm a");
-      
       return {
-        dayOfWeek,
-        date,
-        startTime,
-        endTime,
-        start: slot.start,
-        end: slot.end,
+        dayOfWeek: format(slot.start, "EEEE"),
+        date: format(slot.start, "MMM d"),
+        startTime: format(slot.start, "h:mm a"),
+        endTime: format(slot.end, "h:mm a"),
+        start: slot.start.toISOString(),
+        end: slot.end.toISOString(),
         isFirstSlotOfDay: slot.isFirstSlotOfDay,
         isLastSlotOfDay: slot.isLastSlotOfDay,
       };
     });
 
     return NextResponse.json({
-      events, // Return all events for display
+      events,
       availability: formattedAvailability,
       count: formattedAvailability.length,
       workStartHour: effectiveWorkStartHour,
@@ -197,72 +177,58 @@ export async function POST(req: NextRequest) {
 }
 
 function calculateAvailability(
-  startDateStr: string,
-  endDateStr: string,
+  startDate: Date,
+  endDate: Date,
   busySlots: BusyPeriod[],
   workStartHour: number = DEFAULT_WORK_START_HOUR,
-  workEndHour: number = DEFAULT_WORK_END_HOUR,
-  timezone: string = "UTC"
+  workEndHour: number = DEFAULT_WORK_END_HOUR
 ): AvailableSlot[] {
-  const startDate = parseISO(startDateStr);
-  const endDate = parseISO(endDateStr);
   const availableSlots: AvailableSlot[] = [];
 
   // Get all days in the range
   const days = eachDayOfInterval({ start: startDate, end: endDate });
 
   days.forEach((day) => {
-    // Convert day to user's timezone
-    const dayInUserTz = toZonedTime(day, timezone);
-    
-    // Define working hours for this day in user's timezone
-    const workStart = new Date(dayInUserTz);
+    // Define working hours for this day
+    const workStart = new Date(day);
     workStart.setHours(workStartHour, 0, 0, 0);
 
-    const workEnd = new Date(dayInUserTz);
+    const workEnd = new Date(day);
     if (workEndHour === 24) {
-      // Set to end of day (23:59:59.999)
       workEnd.setHours(23, 59, 59, 999);
     } else {
       workEnd.setHours(workEndHour, 0, 0, 0);
     }
 
-    // Get busy periods for this day
+    // Get busy periods that overlap with this day's working hours
     const dayBusySlots = busySlots
       .filter((slot) => {
-        const busyStart = new Date(slot.start);
-        const busyEnd = new Date(slot.end);
         // Check if busy slot overlaps with this day's working hours
-        return (
-          (busyStart >= workStart && busyStart < workEnd) ||
-          (busyEnd > workStart && busyEnd <= workEnd) ||
-          (busyStart <= workStart && busyEnd >= workEnd)
-        );
+        return slot.start < workEnd && slot.end > workStart;
       })
       .map((slot) => ({
-        start: new Date(slot.start),
-        end: new Date(slot.end),
+        start: slot.start < workStart ? workStart : slot.start,
+        end: slot.end > workEnd ? workEnd : slot.end,
       }))
       .sort((a, b) => a.start.getTime() - b.start.getTime());
 
     // Calculate free slots by inverting busy slots
-    let currentTime = workStart;
+    let currentTime = new Date(workStart);
     const daySlotsStartIndex = availableSlots.length;
 
     dayBusySlots.forEach((busySlot) => {
-      const busyStart = busySlot.start < workStart ? workStart : busySlot.start;
-      const busyEnd = busySlot.end > workEnd ? workEnd : busySlot.end;
-
       // If there's a gap between currentTime and this busy slot
-      if (currentTime < busyStart) {
+      if (currentTime < busySlot.start) {
         availableSlots.push({
           start: new Date(currentTime),
-          end: new Date(busyStart),
+          end: new Date(busySlot.start),
         });
       }
 
       // Move currentTime to the end of this busy slot
-      currentTime = busyEnd > currentTime ? busyEnd : currentTime;
+      if (busySlot.end > currentTime) {
+        currentTime = new Date(busySlot.end);
+      }
     });
 
     // Add remaining time after last busy slot
@@ -283,4 +249,3 @@ function calculateAvailability(
 
   return availableSlots;
 }
-
