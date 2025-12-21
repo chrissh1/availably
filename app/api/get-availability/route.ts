@@ -58,6 +58,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Ensure start date is at the beginning of the day
+    const inclusiveStartDate = startOfDay(parseISO(startDate)).toISOString();
     // Make end date inclusive by extending to end of day
     const inclusiveEndDate = endOfDay(parseISO(endDate)).toISOString();
 
@@ -82,7 +84,7 @@ export async function POST(req: NextRequest) {
       try {
         const eventsResponse = await calendar.events.list({
           calendarId: cal.id,
-          timeMin: startDate,
+          timeMin: inclusiveStartDate,
           timeMax: inclusiveEndDate,
           singleEvents: true,
           orderBy: "startTime",
@@ -146,7 +148,7 @@ export async function POST(req: NextRequest) {
 
     // Calculate available slots
     const availableSlots = calculateAvailability(
-      startDate,
+      inclusiveStartDate,
       inclusiveEndDate,
       busySlots,
       effectiveWorkStartHour,

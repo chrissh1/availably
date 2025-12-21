@@ -2,7 +2,7 @@
 
 import { useSession, signIn, signOut } from "next-auth/react";
 import { useState } from "react";
-import { format, addDays, parseISO } from "date-fns";
+import { format, addDays, parseISO, startOfDay, endOfDay } from "date-fns";
 import Image from "next/image";
 
 interface CalendarEvent {
@@ -43,7 +43,7 @@ export default function Home() {
   const [workEndHour, setWorkEndHour] = useState<number | null>(null);
   const [useWorkHours, setUseWorkHours] = useState(false);
   const [useGracePeriod, setUseGracePeriod] = useState(false);
-  const [gracePeriodMinutes, setGracePeriodMinutes] = useState<number>(15);
+  const [gracePeriodMinutes, setGracePeriodMinutes] = useState<number | string>(15);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -63,12 +63,12 @@ export default function Home() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          startDate: new Date(startDate).toISOString(),
-          endDate: new Date(endDate).toISOString(),
+          startDate: startOfDay(new Date(startDate + "T00:00:00")).toISOString(),
+          endDate: endOfDay(new Date(endDate + "T00:00:00")).toISOString(),
           excludedEventIds: [],
           workStartHour: useWorkHours ? workStartHour : null,
           workEndHour: useWorkHours ? workEndHour : null,
-          gracePeriodMinutes: useGracePeriod ? gracePeriodMinutes : null,
+          gracePeriodMinutes: useGracePeriod ? (Number(gracePeriodMinutes) || 0) : null,
         }),
       });
 
@@ -111,12 +111,12 @@ export default function Home() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          startDate: new Date(startDate).toISOString(),
-          endDate: new Date(endDate).toISOString(),
+          startDate: startOfDay(new Date(startDate + "T00:00:00")).toISOString(),
+          endDate: endOfDay(new Date(endDate + "T00:00:00")).toISOString(),
           excludedEventIds: Array.from(excludedEventIds),
           workStartHour: useWorkHours ? workStartHour : null,
           workEndHour: useWorkHours ? workEndHour : null,
-          gracePeriodMinutes: useGracePeriod ? gracePeriodMinutes : null,
+          gracePeriodMinutes: useGracePeriod ? (Number(gracePeriodMinutes) || 0) : null,
         }),
       });
 
@@ -218,47 +218,34 @@ export default function Home() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100">
-      <div className="container mx-auto px-4 py-12 max-w-3xl">
+    <div className="min-h-screen bg-gradient-to-br from-blue-200 via-cyan-100 to-teal-200">
+      <div className="container mx-auto px-4 py-12 max-w-4xl">
         {/* Header */}
-        <div className="text-center mb-12">
-          <h1 className="text-4xl font-bold text-gray-800 mb-4">
-            📅 Google Calendar Availability Generator
+        <div className="text-center mb-10">
+          <h1 className="text-5xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-blue-700 via-cyan-700 to-teal-700 mb-3">
+            📅 Availably
           </h1>
-          <p className="text-gray-600">
-            Generate a simple list of your available time slots from your Google Calendar
+          <p className="text-gray-700 text-lg font-medium">
+            Simple availability management
           </p>
         </div>
 
         {/* Main Card */}
-        <div className="bg-white rounded-2xl shadow-xl p-8">
+        <div className="bg-white/50 backdrop-blur-xl rounded-3xl shadow-2xl p-8 border border-white/60">
           {!session ? (
             // Sign In Section
-            <div className="text-center py-8">
-              <div className="mb-6">
-                <svg
-                  className="w-24 h-24 mx-auto text-indigo-500 mb-4"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-                  />
-                </svg>
-                <h2 className="text-2xl font-semibold text-gray-800 mb-2">
-                  Welcome!
+            <div className="text-center py-12">
+              <div className="mb-8">
+                <h2 className="text-3xl font-bold text-gray-900 mb-3">
+                  Welcome
                 </h2>
-                <p className="text-gray-600 mb-8">
-                  Sign in with your Google account to get started
+                <p className="text-gray-600 mb-10 text-lg">
+                  Sign in with Google to view your availability
                 </p>
               </div>
               <button
                 onClick={() => signIn("google")}
-                className="bg-white hover:bg-gray-50 text-gray-800 font-semibold py-3 px-6 border border-gray-300 rounded-lg shadow inline-flex items-center transition duration-200"
+                className="bg-gradient-to-r from-blue-600 to-teal-600 hover:from-blue-700 hover:to-teal-700 text-white font-semibold py-4 px-10 rounded-2xl inline-flex items-center transition duration-200 transform hover:scale-[1.02] shadow-xl"
               >
                 <svg className="w-6 h-6 mr-3" viewBox="0 0 24 24">
                   <path
@@ -285,7 +272,7 @@ export default function Home() {
             // Main Application Section
             <div>
               {/* User Info */}
-              <div className="flex justify-between items-center mb-8 pb-6 border-b">
+              <div className="flex justify-between items-center mb-8 pb-6 border-b border-white/30">
                 <div className="flex items-center">
                   {session.user?.image && (
                     <div className="relative w-12 h-12 mr-4">
@@ -294,12 +281,12 @@ export default function Home() {
                         alt="Profile"
                         width={48}
                         height={48}
-                        className="rounded-full"
+                        className="rounded-full border-2 border-white/50"
                       />
                     </div>
                   )}
                   <div>
-                    <p className="font-semibold text-gray-800">
+                    <p className="font-semibold text-gray-900">
                       {session.user?.name}
                     </p>
                     <p className="text-sm text-gray-600">
@@ -309,16 +296,16 @@ export default function Home() {
                 </div>
                 <button
                   onClick={() => signOut()}
-                  className="text-gray-600 hover:text-gray-800 font-medium transition duration-200"
+                  className="text-gray-600 hover:text-gray-900 font-medium transition duration-200 px-4 py-2 rounded-xl hover:bg-white/30"
                 >
                   Sign Out
                 </button>
               </div>
 
               {/* Date Selection */}
-              <div className="mb-8">
-                <h3 className="text-lg font-semibold text-gray-800 mb-4">
-                  Select Date Range
+              <div className="mb-6">
+                <h3 className="text-lg font-semibold text-gray-900 mb-3">
+                  Date Range
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
@@ -329,7 +316,7 @@ export default function Home() {
                       type="date"
                       value={startDate}
                       onChange={(e) => setStartDate(e.target.value)}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-gray-900 font-medium"
+                        className="w-full px-4 py-3 bg-white/70 border border-white/60 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 font-medium backdrop-blur-sm"
                     />
                   </div>
                   <div>
@@ -340,16 +327,19 @@ export default function Home() {
                       type="date"
                       value={endDate}
                       onChange={(e) => setEndDate(e.target.value)}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-gray-900 font-medium"
+                        className="w-full px-4 py-3 bg-white/70 border border-white/60 rounded-xl focus:ring-2 focus:ring-teal-500 focus:border-transparent text-gray-900 font-medium backdrop-blur-sm"
                     />
                   </div>
                 </div>
               </div>
 
               {/* Options Selection */}
-              <div className="mb-8">
-                <div className="flex flex-wrap items-center gap-6 mb-4">
-                  <div className="flex items-center">
+              <div className="mb-6">
+                <h3 className="text-lg font-semibold text-gray-900 mb-3">
+                  Options
+                </h3>
+                <div className="flex flex-wrap items-center gap-4 mb-3">
+                  <div className="flex items-center bg-white/50 backdrop-blur-sm px-4 py-2.5 rounded-xl border border-white/60">
                     <input
                       type="checkbox"
                       id="useWorkHours"
@@ -361,46 +351,46 @@ export default function Home() {
                           setWorkEndHour(17);
                         }
                       }}
-                      className="w-4 h-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
+                      className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-600"
                     />
                     <label
                       htmlFor="useWorkHours"
-                      className="ml-2 text-sm font-medium text-gray-700"
+                      className="ml-2 text-sm font-medium text-gray-800"
                     >
                       Custom Work Hrs (Default: 24/7)
                     </label>
                   </div>
 
-                  <div className="flex items-center">
+                  <div className="flex items-center bg-white/50 backdrop-blur-sm px-4 py-2.5 rounded-xl border border-white/60">
                     <input
                       type="checkbox"
                       id="useGracePeriod"
                       checked={useGracePeriod}
                       onChange={(e) => setUseGracePeriod(e.target.checked)}
-                      className="w-4 h-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
+                      className="w-4 h-4 text-teal-600 border-gray-300 rounded focus:ring-teal-600"
                     />
                     <label
                       htmlFor="useGracePeriod"
-                      className="ml-2 text-sm font-medium text-gray-700"
+                      className="ml-2 text-sm font-medium text-gray-800"
                     >
                       Buffer Period (Default: 0)
                     </label>
                   </div>
                 </div>
 
-                <div className="space-y-4">
+                <div className="space-y-3 mt-3">
                   {useWorkHours && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-white/40 backdrop-blur-sm p-4 rounded-xl border border-white/60">
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">
-                          Work Start Time
+                        <label className="block text-sm font-medium text-gray-800 mb-2">
+                          Start Time
                         </label>
                         <select
                           value={workStartHour ?? 9}
                           onChange={(e) =>
                             setWorkStartHour(parseInt(e.target.value))
                           }
-                          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-gray-900 font-medium"
+                          className="w-full px-3 py-2 bg-white/70 border border-white/60 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 backdrop-blur-sm"
                         >
                           {Array.from({ length: 24 }, (_, i) => (
                             <option key={i} value={i}>
@@ -416,15 +406,15 @@ export default function Home() {
                         </select>
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-2">
-                          Work End Time
+                        <label className="block text-sm font-medium text-gray-800 mb-2">
+                          End Time
                         </label>
                         <select
                           value={workEndHour ?? 17}
                           onChange={(e) =>
                             setWorkEndHour(parseInt(e.target.value))
                           }
-                          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-gray-900 font-medium"
+                          className="w-full px-3 py-2 bg-white/70 border border-white/60 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-transparent text-gray-900 backdrop-blur-sm"
                         >
                           {Array.from({ length: 25 }, (_, i) => (
                             <option key={i} value={i}>
@@ -445,23 +435,21 @@ export default function Home() {
                   )}
 
                   {useGracePeriod && (
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                    <div className="bg-white/40 backdrop-blur-sm p-4 rounded-xl border border-white/60">
+                      <label className="block text-sm font-medium text-gray-800 mb-2">
                         Buffer Period (minutes)
                       </label>
                       <input
                         type="number"
-                        min="1"
+                        min="0"
                         max="120"
                         value={gracePeriodMinutes}
-                        onChange={(e) =>
-                          setGracePeriodMinutes(parseInt(e.target.value) || 15)
-                        }
-                        className="w-full md:w-48 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-gray-900 font-medium"
+                        onChange={(e) => setGracePeriodMinutes(e.target.value)}
+                        className="w-full md:w-32 px-3 py-2 bg-white/70 border border-white/60 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-transparent text-gray-900 backdrop-blur-sm"
                         placeholder="15"
                       />
-                      <p className="text-xs text-gray-500 mt-1">
-                        Blocks {gracePeriodMinutes} minutes before and after each event
+                      <p className="text-xs text-gray-700 mt-2">
+                        Blocks time before and after each event
                       </p>
                     </div>
                   )}
@@ -472,43 +460,40 @@ export default function Home() {
               <button
                 onClick={handleFetchEvents}
                 disabled={loading}
-                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 px-6 rounded-lg shadow-md transition duration-200 disabled:bg-gray-400 disabled:cursor-not-allowed"
+                className="w-full bg-gradient-to-r from-blue-600 to-teal-600 hover:from-blue-700 hover:to-teal-700 text-white font-semibold py-3 px-6 rounded-2xl shadow-xl transition duration-200 disabled:opacity-50 disabled:cursor-not-allowed transform hover:scale-[1.01]"
               >
                 {loading ? "Loading Events..." : "Load Calendar Events"}
               </button>
 
               {/* Error Message */}
               {error && (
-                <div className="mt-6 p-4 bg-red-50 border border-red-200 rounded-lg">
+                <div className="mt-4 p-3 bg-red-100/80 backdrop-blur-sm border border-red-300 rounded-xl">
                   <p className="text-red-800 text-sm">{error}</p>
                 </div>
               )}
 
               {/* Calendar View */}
               {showCalendar && events.length > 0 && (
-                <div className="mt-8">
-                  <div className="flex justify-between items-center mb-4">
+                <div className="mt-6">
+                  <div className="flex justify-between items-center mb-3">
                     <div>
-                      <h3 className="text-lg font-semibold text-gray-800">
+                      <h3 className="text-lg font-semibold text-gray-900">
                         Calendar Events ({events.length})
                       </h3>
-                      <p className="text-xs text-gray-500 mt-1">
-                        From all calendars (including shared calendars)
+                      <p className="text-xs text-gray-600">
+                        Click to exclude • {excludedEventIds.size} excluded
                       </p>
                     </div>
                     <button
                       onClick={handleRecalculate}
                       disabled={loading}
-                      className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm disabled:bg-gray-400"
+                      className="bg-gradient-to-r from-blue-600 to-teal-600 hover:from-blue-700 hover:to-teal-700 text-white font-medium py-2 px-5 rounded-xl transition duration-200 disabled:opacity-50 shadow-lg text-sm"
                     >
-                      {loading ? "Calculating..." : "Recalculate Availability"}
+                      {loading ? "Calculating..." : "Recalculate"}
                     </button>
                   </div>
-                  <p className="text-sm text-gray-600 mb-4">
-                    Click on events to exclude them from availability calculation
-                  </p>
-                  <div className="bg-gray-50 rounded-lg p-4 max-h-96 overflow-y-auto border border-gray-200">
-                    <div className="space-y-2">
+                  <div className="bg-white/40 backdrop-blur-md rounded-2xl p-3 max-h-96 overflow-y-auto border border-white/60">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                       {events.map((event) => {
                         const isExcluded = excludedEventIds.has(event.id);
                         const startTime = parseISO(event.start);
@@ -521,55 +506,42 @@ export default function Home() {
                           <div
                             key={event.id}
                             onClick={() => handleToggleEvent(event.id)}
-                            className={`p-4 rounded-lg cursor-pointer transition-all duration-200 border-2 ${
+                            className={`p-3 rounded-lg cursor-pointer transition-all duration-200 border ${
                               isExcluded
-                                ? "bg-gray-200 border-gray-300 opacity-50"
-                                : "bg-white border-indigo-300 hover:border-indigo-500 shadow-sm hover:shadow"
+                                ? "bg-white/20 border-white/30 opacity-40"
+                                : "bg-white/60 border-white/70 hover:bg-white/80 hover:shadow-md backdrop-blur-sm"
                             }`}
                           >
-                            <div className="flex items-start justify-between">
-                              <div className="flex-1">
-                                <div className="flex items-center gap-2 mb-1">
-                                  <div
-                                    className={`w-3 h-3 rounded-full ${
-                                      isExcluded ? "bg-gray-400" : "bg-indigo-500"
-                                    }`}
-                                  />
-                                  <h4
-                                    className={`font-semibold ${
-                                      isExcluded
-                                        ? "text-gray-500 line-through"
-                                        : "text-gray-800"
-                                    }`}
-                                  >
-                                    {event.summary}
-                                  </h4>
-                                </div>
+                            <div className="flex items-start gap-2">
+                              <div
+                                className={`w-2 h-2 rounded-full flex-shrink-0 mt-1 ${
+                                  isExcluded ? "bg-gray-400" : "bg-teal-600"
+                                }`}
+                              />
+                              <div className="flex-1 min-w-0">
+                                <h4
+                                  className={`font-semibold text-sm mb-0.5 truncate ${
+                                    isExcluded
+                                      ? "text-gray-500 line-through"
+                                      : "text-gray-900"
+                                  }`}
+                                >
+                                  {event.summary}
+                                </h4>
                                 <p
-                                  className={`text-sm ml-5 ${
+                                  className={`text-xs ${
                                     isExcluded ? "text-gray-400" : "text-gray-600"
                                   }`}
                                 >
-                                  {dayOfWeek}, {date} • {timeRange}
+                                  {dayOfWeek}, {date}
                                 </p>
-                                {event.calendarName && (
-                                  <p
-                                    className={`text-xs ml-5 mt-1 ${
-                                      isExcluded ? "text-gray-400" : "text-gray-500"
-                                    }`}
-                                  >
-                                    📅 {event.calendarName}
-                                  </p>
-                                )}
-                              </div>
-                              <div
-                                className={`text-sm font-medium px-3 py-1 rounded-full ${
-                                  isExcluded
-                                    ? "bg-gray-300 text-gray-600"
-                                    : "bg-green-100 text-green-700"
-                                }`}
-                              >
-                                {isExcluded ? "Excluded" : "Included"}
+                                <p
+                                  className={`text-xs ${
+                                    isExcluded ? "text-gray-400" : "text-gray-500"
+                                  }`}
+                                >
+                                  {timeRange}
+                                </p>
                               </div>
                             </div>
                           </div>
@@ -577,39 +549,34 @@ export default function Home() {
                       })}
                     </div>
                   </div>
-                  {excludedEventIds.size > 0 && (
-                    <p className="text-sm text-gray-600 mt-3">
-                      {excludedEventIds.size} event(s) excluded from calculation
-                    </p>
-                  )}
                 </div>
               )}
 
               {/* Availability Results */}
               {availability.length > 0 && (
-                <div className="mt-8">
-                  <div className="flex justify-between items-center mb-4">
-                    <h3 className="text-lg font-semibold text-gray-800">
+                <div className="mt-6">
+                  <div className="flex justify-between items-center mb-3">
+                    <h3 className="text-lg font-semibold text-gray-900">
                       Available Time Slots ({availability.length})
                     </h3>
                     <button
                       onClick={handleCopyToClipboard}
-                      className="bg-green-500 hover:bg-green-600 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm"
+                      className="bg-gradient-to-r from-blue-600 to-teal-600 hover:from-blue-700 hover:to-teal-700 text-white font-medium py-2 px-5 rounded-xl transition duration-200 shadow-lg text-sm"
                     >
-                      {copied ? "✓ Copied!" : "Copy to Clipboard"}
+                      {copied ? "✓ Copied!" : "Copy"}
                     </button>
                   </div>
-                  <div className="bg-gray-50 rounded-lg p-6 max-h-96 overflow-y-auto">
-                    <ul className="space-y-3">
+                  <div className="bg-white/40 backdrop-blur-md rounded-2xl p-4 max-h-72 overflow-y-auto border border-white/60">
+                    <ul className="space-y-2">
                       {groupAvailabilityByDay().map((day, index) => (
                         <li
                           key={index}
-                          className="text-gray-700 py-3 px-4 bg-white rounded border border-gray-200"
+                          className="py-2.5 px-4 bg-white/60 backdrop-blur-sm rounded-xl border border-white/70"
                         >
-                          <div className="font-semibold text-gray-800 mb-1">
+                          <div className="font-semibold text-gray-900 text-sm mb-1">
                             {day.dayLabel}
                           </div>
-                          <div className="text-gray-600">
+                          <div className="text-gray-700 text-sm">
                             {day.times.join(", ")}
                           </div>
                         </li>
