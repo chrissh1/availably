@@ -2,16 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import { google } from "googleapis";
-import { eachDayOfInterval, parseISO, startOfDay, endOfDay } from "date-fns";
-
-// Default to all-day availability (midnight to midnight)
-const DEFAULT_WORK_START_HOUR = 0;
-const DEFAULT_WORK_END_HOUR = 24;
-
-interface BusyPeriod {
-  start: Date;
-  end: Date;
-}
 
 interface CalendarEvent {
   id: string;
@@ -21,13 +11,6 @@ interface CalendarEvent {
   color?: string;
   calendarName?: string;
   calendarId?: string;
-}
-
-interface AvailableSlot {
-  start: Date;
-  end: Date;
-  isFirstSlotOfDay?: boolean;
-  isLastSlotOfDay?: boolean;
 }
 
 export async function POST(req: NextRequest) {
@@ -43,7 +26,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Parse request body
-    const { startDate, endDate, timezoneOffset, excludedEventIds, workStartHour, workEndHour, gracePeriodMinutes } = await req.json();
+    const { startDate, endDate, excludedEventIds } = await req.json();
 
     if (!startDate || !endDate) {
       return NextResponse.json(
@@ -52,21 +35,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // User's timezone offset in minutes (e.g., 300 for EST which is UTC-5)
-    // Positive values = west of UTC, Negative = east of UTC
-    const offsetMinutes = timezoneOffset || 0;
-
-    // Create date range for Google Calendar API
-    // User's timezone offset: positive = west of UTC (e.g., 300 for EST = UTC-5)
-    const offsetMs = (offsetMinutes || 0) * 60 * 1000;
-    
-    // Create dates that represent midnight in user's timezone
-    // Then convert to UTC for Google Calendar API
-    const startDateTime = new Date(startDate + "T00:00:00.000Z");
-    startDateTime.setTime(startDateTime.getTime() + offsetMs);
-    
-    const endDateTime = new Date(endDate + "T23:59:59.999Z");
-    endDateTime.setTime(endDateTime.getTime() + offsetMs);
+    // For Google Calendar API, use a wide UTC range to ensure we get all events
+    // The frontend will handle the actual timezone filtering
+    const timeMin = startDate + "T00:00:00Z";
+    const timeMax = endDate + "T23:59:59Z";
 
     // Initialize Google Calendar API
     const oauth2Client = new google.auth.OAuth2();
@@ -89,8 +61,8 @@ export async function POST(req: NextRequest) {
       try {
         const eventsResponse = await calendar.events.list({
           calendarId: cal.id,
-          timeMin: startDateTime.toISOString(),
-          timeMax: endDateTime.toISOString(),
+          timeMin: timeMin,
+          timeMax: timeMax,
           singleEvents: true,
           orderBy: "startTime",
         });
@@ -109,7 +81,6 @@ export async function POST(req: NextRequest) {
 
         allEvents.push(...calendarEvents);
       } catch (err) {
-        // Skip calendars that can't be accessed
         console.warn(`Could not fetch events from calendar ${cal.summary}:`, err);
       }
     }
@@ -119,134 +90,16 @@ export async function POST(req: NextRequest) {
       new Date(a.start).getTime() - new Date(b.start).getTime()
     );
 
-    // Filter out excluded events when calculating availability
-    const excludedSet = new Set(excludedEventIds || []);
-    let busySlots: BusyPeriod[] = events
-      .filter((event) => !excludedSet.has(event.id))
-      .map((event) => ({
-        start: new Date(event.start),
-        end: new Date(event.end),
-      }));
-
-    // Apply grace period if specified
-    if (gracePeriodMinutes && gracePeriodMinutes > 0) {
-      busySlots = busySlots.map((slot) => {
-        const startTime = new Date(slot.start);
-        const endTime = new Date(slot.end);
-        
-        startTime.setMinutes(startTime.getMinutes() - gracePeriodMinutes);
-        endTime.setMinutes(endTime.getMinutes() + gracePeriodMinutes);
-        
-        return { start: startTime, end: endTime };
-      });
-    }
-
-    // Use custom work hours or defaults
-    const effectiveWorkStartHour = workStartHour ?? DEFAULT_WORK_START_HOUR;
-    const effectiveWorkEndHour = workEndHour ?? DEFAULT_WORK_END_HOUR;
-
-    // Calculate available slots
-    const availableSlots = calculateAvailability(
-      startDateTime,
-      endDateTime,
-      busySlots,
-      effectiveWorkStartHour,
-      effectiveWorkEndHour
-    );
-
-    // Format the output - send raw times, let frontend handle timezone display
-    const formattedAvailability = availableSlots.map((slot) => {
-      return {
-        start: slot.start.toISOString(),
-        end: slot.end.toISOString(),
-        isFirstSlotOfDay: slot.isFirstSlotOfDay,
-        isLastSlotOfDay: slot.isLastSlotOfDay,
-      };
-    });
-
+    // Return events - the frontend will calculate availability
     return NextResponse.json({
       events,
-      availability: formattedAvailability,
-      count: formattedAvailability.length,
-      workStartHour: effectiveWorkStartHour,
-      workEndHour: effectiveWorkEndHour,
+      excludedEventIds: excludedEventIds || [],
     });
   } catch (error: any) {
-    console.error("Error fetching availability:", error);
+    console.error("Error fetching events:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to fetch availability" },
+      { error: error.message || "Failed to fetch events" },
       { status: 500 }
     );
   }
-}
-
-function calculateAvailability(
-  startDate: Date,
-  endDate: Date,
-  busySlots: BusyPeriod[],
-  workStartHour: number = DEFAULT_WORK_START_HOUR,
-  workEndHour: number = DEFAULT_WORK_END_HOUR
-): AvailableSlot[] {
-  const availableSlots: AvailableSlot[] = [];
-
-  // Get all days in the range
-  const days = eachDayOfInterval({ start: startDate, end: endDate });
-
-  days.forEach((day) => {
-    // Define working hours for this day (using UTC to be consistent)
-    const workStart = new Date(day);
-    workStart.setUTCHours(workStartHour, 0, 0, 0);
-
-    const workEnd = new Date(day);
-    if (workEndHour === 24) {
-      workEnd.setUTCHours(23, 59, 59, 999);
-    } else {
-      workEnd.setUTCHours(workEndHour, 0, 0, 0);
-    }
-
-    // Get busy periods that overlap with this day's working hours
-    const dayBusySlots = busySlots
-      .filter((slot) => {
-        return slot.start < workEnd && slot.end > workStart;
-      })
-      .map((slot) => ({
-        start: slot.start < workStart ? workStart : slot.start,
-        end: slot.end > workEnd ? workEnd : slot.end,
-      }))
-      .sort((a, b) => a.start.getTime() - b.start.getTime());
-
-    // Calculate free slots by inverting busy slots
-    let currentTime = new Date(workStart);
-    const daySlotsStartIndex = availableSlots.length;
-
-    dayBusySlots.forEach((busySlot) => {
-      if (currentTime < busySlot.start) {
-        availableSlots.push({
-          start: new Date(currentTime),
-          end: new Date(busySlot.start),
-        });
-      }
-
-      if (busySlot.end > currentTime) {
-        currentTime = new Date(busySlot.end);
-      }
-    });
-
-    // Add remaining time after last busy slot
-    if (currentTime < workEnd) {
-      availableSlots.push({
-        start: new Date(currentTime),
-        end: new Date(workEnd),
-      });
-    }
-
-    // Mark first and last slots of the day
-    const daySlotsEndIndex = availableSlots.length;
-    if (daySlotsEndIndex > daySlotsStartIndex) {
-      availableSlots[daySlotsStartIndex].isFirstSlotOfDay = true;
-      availableSlots[daySlotsEndIndex - 1].isLastSlotOfDay = true;
-    }
-  });
-
-  return availableSlots;
 }

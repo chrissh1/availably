@@ -2,7 +2,7 @@
 
 import { useSession, signIn, signOut } from "next-auth/react";
 import { useState } from "react";
-import { format, addDays, parseISO, startOfDay, endOfDay } from "date-fns";
+import { format, addDays, parseISO, startOfDay, endOfDay, eachDayOfInterval, setHours, setMinutes, setSeconds, setMilliseconds } from "date-fns";
 import Image from "next/image";
 
 interface CalendarEvent {
@@ -15,13 +15,6 @@ interface CalendarEvent {
   calendarId?: string;
 }
 
-interface RawAvailabilitySlot {
-  start: string;
-  end: string;
-  isFirstSlotOfDay?: boolean;
-  isLastSlotOfDay?: boolean;
-}
-
 interface AvailabilitySlot {
   dayOfWeek: string;
   date: string;
@@ -31,6 +24,102 @@ interface AvailabilitySlot {
   end: string;
   isFirstSlotOfDay?: boolean;
   isLastSlotOfDay?: boolean;
+}
+
+// Calculate availability on the frontend (where timezone is always correct)
+function calculateAvailability(
+  startDateStr: string,
+  endDateStr: string,
+  events: CalendarEvent[],
+  excludedEventIds: Set<string>,
+  workStartHour: number,
+  workEndHour: number,
+  gracePeriodMinutes: number
+): AvailabilitySlot[] {
+  const startDate = startOfDay(parseISO(startDateStr));
+  const endDate = endOfDay(parseISO(endDateStr));
+  const days = eachDayOfInterval({ start: startDate, end: endDate });
+  
+  // Convert events to busy slots
+  let busySlots = events
+    .filter((event) => !excludedEventIds.has(event.id))
+    .map((event) => ({
+      start: new Date(event.start),
+      end: new Date(event.end),
+    }));
+  
+  // Apply grace period
+  if (gracePeriodMinutes > 0) {
+    busySlots = busySlots.map((slot) => ({
+      start: new Date(slot.start.getTime() - gracePeriodMinutes * 60 * 1000),
+      end: new Date(slot.end.getTime() + gracePeriodMinutes * 60 * 1000),
+    }));
+  }
+  
+  const availableSlots: AvailabilitySlot[] = [];
+  
+  days.forEach((day) => {
+    // Create work hours for this day in LOCAL timezone
+    let workStart = startOfDay(day);
+    workStart = setHours(workStart, workStartHour);
+    
+    let workEnd = startOfDay(day);
+    if (workEndHour === 24) {
+      workEnd = endOfDay(day);
+    } else {
+      workEnd = setHours(workEnd, workEndHour);
+    }
+    
+    // Get busy periods for this day
+    const dayBusySlots = busySlots
+      .filter((slot) => slot.start < workEnd && slot.end > workStart)
+      .map((slot) => ({
+        start: slot.start < workStart ? workStart : slot.start,
+        end: slot.end > workEnd ? workEnd : slot.end,
+      }))
+      .sort((a, b) => a.start.getTime() - b.start.getTime());
+    
+    // Calculate free slots
+    let currentTime = new Date(workStart);
+    const daySlotsStartIndex = availableSlots.length;
+    
+    dayBusySlots.forEach((busySlot) => {
+      if (currentTime < busySlot.start) {
+        availableSlots.push({
+          dayOfWeek: format(currentTime, "EEEE"),
+          date: format(currentTime, "MMM d"),
+          startTime: format(currentTime, "h:mm a"),
+          endTime: format(busySlot.start, "h:mm a"),
+          start: currentTime.toISOString(),
+          end: busySlot.start.toISOString(),
+        });
+      }
+      if (busySlot.end > currentTime) {
+        currentTime = new Date(busySlot.end);
+      }
+    });
+    
+    // Add remaining time
+    if (currentTime < workEnd) {
+      availableSlots.push({
+        dayOfWeek: format(currentTime, "EEEE"),
+        date: format(currentTime, "MMM d"),
+        startTime: format(currentTime, "h:mm a"),
+        endTime: format(workEnd, "h:mm a"),
+        start: currentTime.toISOString(),
+        end: workEnd.toISOString(),
+      });
+    }
+    
+    // Mark first/last slots of the day
+    const daySlotsEndIndex = availableSlots.length;
+    if (daySlotsEndIndex > daySlotsStartIndex) {
+      availableSlots[daySlotsStartIndex].isFirstSlotOfDay = true;
+      availableSlots[daySlotsEndIndex - 1].isLastSlotOfDay = true;
+    }
+  });
+  
+  return availableSlots;
 }
 
 export default function Home() {
@@ -64,9 +153,6 @@ export default function Home() {
     setExcludedEventIds(new Set());
 
     try {
-      // Get user's timezone offset in minutes (e.g., -300 for EST)
-      const timezoneOffset = new Date().getTimezoneOffset();
-      
       const response = await fetch("/api/get-availability", {
         method: "POST",
         headers: {
@@ -75,11 +161,7 @@ export default function Home() {
         body: JSON.stringify({
           startDate: startDate,
           endDate: endDate,
-          timezoneOffset: timezoneOffset,
           excludedEventIds: [],
-          workStartHour: useWorkHours ? workStartHour : null,
-          workEndHour: useWorkHours ? workEndHour : null,
-          gracePeriodMinutes: useGracePeriod ? (Number(gracePeriodMinutes) || 0) : null,
         }),
       });
 
@@ -89,24 +171,19 @@ export default function Home() {
         throw new Error(data.error || "Failed to fetch events");
       }
 
-      // Format availability times locally (in user's timezone)
-      const formattedAvailability: AvailabilitySlot[] = data.availability.map((slot: RawAvailabilitySlot) => {
-        const startDate = new Date(slot.start);
-        const endDate = new Date(slot.end);
-        return {
-          dayOfWeek: format(startDate, "EEEE"),
-          date: format(startDate, "MMM d"),
-          startTime: format(startDate, "h:mm a"),
-          endTime: format(endDate, "h:mm a"),
-          start: slot.start,
-          end: slot.end,
-          isFirstSlotOfDay: slot.isFirstSlotOfDay,
-          isLastSlotOfDay: slot.isLastSlotOfDay,
-        };
-      });
+      // Calculate availability on the frontend (timezone-safe)
+      const calculatedAvailability = calculateAvailability(
+        startDate,
+        endDate,
+        data.events,
+        new Set<string>(),
+        useWorkHours ? (workStartHour ?? 0) : 0,
+        useWorkHours ? (workEndHour ?? 24) : 24,
+        useGracePeriod ? (Number(gracePeriodMinutes) || 0) : 0
+      );
 
       setEvents(data.events);
-      setAvailability(formattedAvailability);
+      setAvailability(calculatedAvailability);
       setShowCalendar(true);
     } catch (err: any) {
       setError(err.message || "An error occurred");
@@ -127,58 +204,18 @@ export default function Home() {
     });
   };
 
-  const handleRecalculate = async () => {
-    setLoading(true);
-    setError("");
-
-    try {
-      // Get user's timezone offset in minutes (e.g., -300 for EST)
-      const timezoneOffset = new Date().getTimezoneOffset();
-      
-      const response = await fetch("/api/get-availability", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          startDate: startDate,
-          endDate: endDate,
-          timezoneOffset: timezoneOffset,
-          excludedEventIds: Array.from(excludedEventIds),
-          workStartHour: useWorkHours ? workStartHour : null,
-          workEndHour: useWorkHours ? workEndHour : null,
-          gracePeriodMinutes: useGracePeriod ? (Number(gracePeriodMinutes) || 0) : null,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || "Failed to recalculate availability");
-      }
-
-      // Format availability times locally (in user's timezone)
-      const formattedAvailability: AvailabilitySlot[] = data.availability.map((slot: RawAvailabilitySlot) => {
-        const startDate = new Date(slot.start);
-        const endDate = new Date(slot.end);
-        return {
-          dayOfWeek: format(startDate, "EEEE"),
-          date: format(startDate, "MMM d"),
-          startTime: format(startDate, "h:mm a"),
-          endTime: format(endDate, "h:mm a"),
-          start: slot.start,
-          end: slot.end,
-          isFirstSlotOfDay: slot.isFirstSlotOfDay,
-          isLastSlotOfDay: slot.isLastSlotOfDay,
-        };
-      });
-
-      setAvailability(formattedAvailability);
-    } catch (err: any) {
-      setError(err.message || "An error occurred");
-    } finally {
-      setLoading(false);
-    }
+  const handleRecalculate = () => {
+    // Recalculate availability on the frontend using existing events
+    const calculatedAvailability = calculateAvailability(
+      startDate,
+      endDate,
+      events,
+      excludedEventIds,
+      useWorkHours ? (workStartHour ?? 0) : 0,
+      useWorkHours ? (workEndHour ?? 24) : 24,
+      useGracePeriod ? (Number(gracePeriodMinutes) || 0) : 0
+    );
+    setAvailability(calculatedAvailability);
   };
 
   const formatSlotTime = (slot: AvailabilitySlot) => {
